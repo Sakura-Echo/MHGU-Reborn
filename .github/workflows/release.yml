@@ -1,0 +1,34 @@
+name: Attach verified player and shader packages
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag
+        required: true
+permissions:
+  contents: write
+jobs:
+  attach:
+    runs-on: ubuntu-latest
+    if: github.repository == 'wyz1668-oss/MHGU-Reborn'
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify packages
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-][a-zA-Z0-9]+)*$ ]]
+          for kind in Player Shaders; do
+            file="dist/MHGU-Reborn-$kind-$TAG.zip"
+            test -f "$file"
+            grep -F "  $file" dist/SHA256SUMS | tr -d '\r' | sha256sum --check --strict
+            unzip -tq "$file"
+          done
+      - name: Attach both packages without replacing existing files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$TAG" "dist/MHGU-Reborn-Player-$TAG.zip" "dist/MHGU-Reborn-Shaders-$TAG.zip"
