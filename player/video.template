@@ -1,0 +1,47 @@
+[Graphics]
+Mode = Borderless
+Resolution = 3840x2160
+RenderResolution = 3840x2160
+AspectRatio = 16:9
+FOV = 1.32
+MSAA = Off
+FXAA = Off
+TemporalUpscaling = On
+Upscaler = DLSS
+UpscaleQuality = Quality
+FrameGeneration = Off
+ObjectMotion = On
+NeuralRendering = Off
+NRRuntime = Official
+NRPreset = B
+NRIntensity = 0.99
+NRStyle = Cinematic
+NRLocalStructure = 0.56
+NRLocalTone = 0.65
+NRSkinStructure = 0.35
+NRAutoMask = On
+NRLayers = 1
+AnisotropicFiltering = 16x
+FPS = 60
+VSync = On
+ShaderPrewarm = Off
+[HDR]
+HDR = Off
+[Controls]
+AskInputOnStartup = Off
+InputMode = Original
+TitleBackExit = Off
+BackgroundInput = Off
+[Multiplayer]
+Server = Off
+Direct = Off
+FriendStatus = Offline
+FriendRequests = Off
+[Discord]
+RichPresence = Off
+[Application]
+ButtonIcons = PlayStation
+Updates = Off
+ConfirmExit = Off
+[Bonus Content]
+BonusContent = Off

@@ -189,6 +189,9 @@ def main():
     ap=argparse.ArgumentParser()
     ap.add_argument("--install",type=Path)
     ap.add_argument("--data",type=Path)
+    ap.add_argument("--tiger",action="store_true")
+    ap.add_argument("--forest",action="store_true")
+    ap.add_argument("--forest601",action="store_true")
     ap.add_argument("--setup",action="store_true")
     ap.add_argument("--quick",action="store_true")
     ap.add_argument("--stock",action="store_true")
@@ -197,6 +200,14 @@ def main():
     with (STATE/"session.lock").open("a+b") as lock:
         lock.seek(0)
         msvcrt.locking(lock.fileno(),msvcrt.LK_NBLCK,1)
+        if a.tiger:
+            import tiger
+            tiger.main()
+            return
+        if a.forest or a.forest601:
+            import forest
+            forest.main(a.forest601)
+            return
         if a.install:
             client=a.install.resolve()
             install(client,(a.data or client/"data").resolve())

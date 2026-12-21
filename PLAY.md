@@ -1,6 +1,10 @@
 # MHGU Reborn 玩家版 · Windows 入门
 
-**v0.3.0-alpha.1 是斩龙局部贴图预览。** 用自己的 Switch 版 MHGU 1.4.0 数据在本机生成补丁。保留原版网格和骨骼，放大并轻度锐化 10 张底图，保留材质遮罩和原有远景贴图。近距离看斩龙身体、发热状态、181 号大剑、男性 741 套装五个部位、白天古代林 2 区岩壁和 6 区树木。游戏内需要自己穿上对应装备。
+**[Forest Light 601 和轰龙 608 本地安装教程](FOREST.md)** · [下载 v0.4 玩家包](https://github.com/wyz1668-oss/MHGU-Reborn/releases/download/v0.4.0-alpha.1/MHGU-Reborn-Player-v0.4.0-alpha.1.zip)
+
+高级入口需要另备专用素材。只有 MHGU 1.4.0 数据时，请用 Play.cmd 体验下方贴图预览。
+
+**v0.4.0-alpha.1 是斩龙局部贴图预览。** 用自己的 Switch 版 MHGU 1.4.0 数据在本机生成补丁。保留原版网格和骨骼，放大并轻度锐化 10 张底图，保留材质遮罩和原有远景贴图。近距离看斩龙身体、发热状态、181 号大剑、男性 741 套装五个部位、白天古代林 2 区岩壁和 6 区树木。游戏内需要自己穿上对应装备。
 
 视频中的高清移植模型、装备雕纹、古代林新增几何、体积雾和光追、DE 整包、Pixel Pack 及付费插件均未随包提供。不要为体验这份预览购买插件。另一个 Shaders 压缩包供开发者使用，玩家不用下载。
 
@@ -15,7 +19,7 @@
          exefs/sdk
          romfs/nativeNX/arc/...
 
-4. 打开 [发布页](https://github.com/wyz1668-oss/MHGU-Reborn/releases/tag/v0.3.0-alpha.1)，展开 **Assets**，点文件名带 **Player** 的 ZIP。右键点“全部提取”，建议放在 D 盘 Games 下单独的 Reborn 文件夹。解压后能看到 Play.cmd。不要在压缩包内启动。
+4. 打开 [发布页](https://github.com/wyz1668-oss/MHGU-Reborn/releases/tag/v0.4.0-alpha.1)，展开 **Assets**，点文件名带 **Player** 的 ZIP。右键点“全部提取”，建议放在 D 盘 Games 下单独的 Reborn 文件夹。解压后能看到 Play.cmd。不要在压缩包内启动。
 
 ## 第一次启动
 

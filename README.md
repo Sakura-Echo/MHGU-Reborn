@@ -1,8 +1,12 @@
 # MHGU Reborn · 怪物猎人 XX 高清重制计划
 
-**[玩家版下载](https://github.com/wyz1668-oss/MHGU-Reborn/releases/tag/v0.3.0-alpha.1) · [安装与游玩教程](PLAY.md)**
+**[Forest Light 601 和轰龙 608 本地安装教程](FOREST.md)** · [下载 v0.4 玩家包](https://github.com/wyz1668-oss/MHGU-Reborn/releases/download/v0.4.0-alpha.1/MHGU-Reborn-Player-v0.4.0-alpha.1.zip)
 
-玩家预览版在本机生成 10 张增强贴图，保留 GU 原模型。视频中的移植模型和 Forest Light 光追环境暂未打包。[93 只怪物编号表](docs/monster-status.csv)仅供查找。
+高级入口需要另备专用素材。只有 MHGU 1.4.0 数据时，请用 Play.cmd 体验下方贴图预览。
+
+**[玩家版下载](https://github.com/wyz1668-oss/MHGU-Reborn/releases/tag/v0.4.0-alpha.1) · [安装与游玩教程](PLAY.md)**
+
+Play.cmd 在本机生成 10 张增强贴图，保留 GU 原模型。视频中的移植模型和 Forest Light 光追环境暂未打包。[93 只怪物编号表](docs/monster-status.csv)仅供查找。
 
 **[开发工具入门](docs/START-HERE.md)** · [完整开发流程](docs/WORKFLOW.md) · [下载 ZIP](https://github.com/wyz1668-oss/MHGU-Reborn/archive/refs/heads/main.zip) · [MIT](LICENSE)
 
