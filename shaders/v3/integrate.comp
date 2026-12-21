@@ -1,0 +1,17 @@
+layout(local_size_x=8,local_size_y=8) in;
+layout(binding=1) uniform sampler2D coeffs;
+layout(binding=2,rgba16f) uniform writeonly image2D summed;
+void main(){
+    ivec2 p=ivec2(gl_GlobalInvocationID.xy);
+    if(any(greaterThanEqual(p,ivec2(g.cell.xy))))return;
+    float s=length(rayAt((vec2(p)+.5)/g.cell.xy)),T=1.,lo=0.;
+    vec3 light=vec3(0);
+    for(int i=0;i<int(g.cell.z);i++){
+        vec4 c=texelFetch(coeffs,address(p,i),0);
+        float hi=zAt(float(i+1)),ds=(hi-lo)*s;lo=hi;
+        float stepT=exp(-c.w*ds);
+        float integral=c.w*ds<.00015?ds*(1.-.5*c.w*ds):(1.-stepT)/max(c.w,.000001);
+        light+=T*c.xyz*integral;T*=stepT;
+        imageStore(summed,address(p,i),vec4(light,T));
+    }
+}

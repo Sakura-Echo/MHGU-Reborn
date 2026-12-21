@@ -1,0 +1,176 @@
+// Per-cell scattering/extinction, independent of the integral along the camera ray.
+layout(local_size_x=8,local_size_y=8) in;
+layout(binding=1) uniform sampler2D canopy;
+layout(binding=2) uniform sampler2D river;
+layout(binding=3) uniform sampler2D curlMap;
+layout(binding=4) uniform sampler2D air;
+layout(binding=5,r32ui) uniform readonly uimage2D moving;
+layout(binding=6) uniform sampler2D flare;
+layout(binding=7) uniform sampler2D lastVolume;
+layout(binding=8,rgba16f) uniform writeonly image2D currentVolume;
+layout(binding=9) uniform sampler2D rtSun;
+layout(binding=10) uniform sampler2D indirect;
+const vec2 disk[8]=vec2[](vec2(.274,.102),vec2(-.34,.322),vec2(-.17,-.482),vec2(.528,.383),vec2(.39,-.59),vec2(-.792,.046),vec2(.036,.87),vec2(-.49,-.813));
+float visibility(vec3 p,float z){
+    vec2 m=sunXZ(p);float vis=0.;
+    float radius=.096+min(z,40.)*.0058;
+    vec2 gust=.045*sin(vec2(.63,.84)*g.eyeTime.w+m.yx*.58);
+    vec2 drift=(m+gust)/128.+.5;
+    for(int i=0;i<8;i++){
+        vec2 offset=disk[i]*radius;
+        vec4 h=textureLod(canopy,drift+offset/128.,0.);
+        float lit=smoothstep(-.46,.19,p.y-h.r);
+        float tree=smoothstep(-.28,.38,h.g-p.y);
+        lit*=1.-tree*clamp(h.b*.86+.38*h.a,0.,.98);
+        // Leaf cutouts use the authored alpha textures at their projected UVs.
+        vis+=lit;
+    }
+    vis*=.125;
+    float holes=turbulence(curlMap,vec3((m+gust)*.036,.42)).w+.41*turbulence(curlMap,vec3(m*.138,.17)).w;
+    // Broad gaps, and thinner breaks along branches of the high canopy.
+    vec2 crossWind=mat2(.9,-.435,.435,.9)*(m+gust);
+    float streak=turbulence(curlMap,vec3(crossWind.x*.081,crossWind.y*.019,.307)).w;
+    float opening=smoothstep(.12,1.07,holes*.64+streak*.68);
+    vis*=mix(.014,1.35,opening);
+    if(all(lessThan(abs(m),vec2(31.7)))&&p.y<24.){
+        float block=0.;
+        for(int j=0;j<8;j++){
+            ivec2 xy=ivec2(((m+disk[j]*.115)/64.+.5)*1536.);
+            float y=float(imageLoad(moving,xy).r)/2048.-2.;
+            block+=smoothstep(.06,.47,y-p.y);
+        }
+        vis*=1.-.94*block*.125;
+    }
+    // A soft inner occluder remains when the actor goes just outside the depth buffer.
+    vec3 dir=normalize(sun);
+    vec3 v=g.hero.xyz+vec3(.0,1.,.0)-p;
+    vis*=mix(1.,smoothstep(.14,.43,length(v-dir*dot(v,dir))),smoothstep(.03,.65,dot(v,dir))*.84);
+    if(g.beast.w>0.){
+        vec3 c=g.beast.xyz+vec3(0,1.86,0)*g.beast.w;
+        v=c-p;
+        vec3 b=vec3(g.axes.z,0,g.axes.w)*g.beast.w;
+        float gap=segment(p+dir*max(0.,dot(v,dir)),c-1.74*b,c+1.12*b);
+        vis*=mix(1.,smoothstep(.56,1.59,gap/g.beast.w),smoothstep(.08,.97,dot(v,dir))*.91);
+    }
+    return vis;
+}
+// Store sunlight in a separate half of the 3D atlas. This keeps the
+// highlight response independent from air density, indirect light and fire.
+vec4 coefficients(vec3 p,vec3 ray,float mid,vec4 fire,out vec3 solar){
+    vec4 bed=textureLod(river,p.xz/160.+.5,0.);
+    float h=p.y-bed.z,t=g.eyeTime.w;
+    vec3 w=p-vec3(.61,.012,-.31)*t;
+    vec4 n=turbulence(curlMap,w*vec3(.045,.079,.045));
+    float detail=turbulence(curlMap,w*vec3(.127,.205,.127)+n.xyz*.014+vec3(0,-t*.011,0)).w;
+    vec4 flow=airFetch(air,p);
+    float filaments=turbulence(curlMap,(w-flow.xyz*.25)*vec3(.24,.41,.24)+n.xyz*.022).w;
+    vec3 edge=(p-low)/(vec3(airDim)*dx);
+    vec3 b=smoothstep(vec3(0),vec3(.045),min(edge,1.-edge));
+    float local=b.x*b.y*b.z;
+    float pockets=smoothstep(.05,1.5,.81*n.w+.42*detail);
+    float fogAir=.0028*exp2(-.079*max(0.,h-2.))*(.53+.88*pockets);
+    float forest=.0155*pockets*exp(-sq((h-1.36-.42*n.w)/1.88))*(1.-.45*bed.r);
+    float damp=mix(.4*exp(-sq((h-.3)/.6)),flow.w,local);
+    float lowFog=damp*clamp(1.+.24*detail+.18*filaments,.33,1.9)*(.065+.058*bed.g);
+    float camRange=length(p-g.eyeTime.xyz);
+    float gate=smoothstep(.34,2.34,camRange)*(1.-smoothstep(36.,69.,camRange));
+    float swirl=smoothstep(1.35,4.7,length(flow.xyz))*local;
+    float sigma=(.88*fogAir+forest+lowFog*(.98+.63*swirl))*gate*g.upGain.w;
+    float cosine=dot(ray,normalize(sun));
+    float phase=.44+.39/pow(max(.23,1.27-1.04*cosine),1.5);
+    vec2 q=sunXZ(p);
+    float outer=smoothstep(39.,41.95,max(abs(q.x),abs(q.y)));
+    float sunMask=0.,filtered=0.,occluded=0.;
+    if(g.options.z>.5 && outer<1.){
+        // Resolve sunlight through real cutouts, with a finite angular footprint
+        // and multiple transmissive layers instead of a procedural opening mask.
+        vec4 trace=sunSample(rtSun,p);
+        float lobe=trace.w;
+        float cloud=turbulence(curlMap,vec3((q-vec2(.078,-.052)*t)*.072,.16)).w;
+        float direct=.155+2.10*lobe;
+        direct*=mix(.84,1.06,smoothstep(.17,.86,trace.x));
+        sunMask=trace.x*direct*clamp(.94+.34*cloud,.47,1.41);
+        filtered=trace.y;occluded=trace.z;
+        if(outer>0.)sunMask=mix(sunMask,visibility(p,camRange),outer);
+    }else sunMask=visibility(p,camRange);
+    float litMist=sunMask*(.51+.58*pockets)*clamp(.93+.22*detail,.59,1.28);
+    if(g.options.z>.5)litMist*=.87;
+    float shafts=.0168*(.76+.45*pockets)*smoothstep(1.95,6.9,camRange)*exp(-.016*camRange);
+    shafts*=exp(-.092*max(h-5.,0.))*gate;
+    float wet=sat(bed.g*.61+.37*exp(-h*h*.29));
+    vec3 ambient=mix(vec3(.38,.558,.56),vec3(.425,.686,.703),wet);
+    float blend=giFade(p);
+    // Replace part of the baked ambient term by measured indirect transport.
+    vec3 scattered=ambient;
+    if(g.cell.w>.5 && blend>.001){
+        vec3 gi=bounce(indirect,p);
+        vec3 energy=gi/(.28+gi);
+        scattered=mix(ambient,ambient*.68+energy*vec3(.55,.77,.94),blend);
+    }
+    vec3 src=scattered*sigma*(1.-.23*occluded);
+    solar=vec3(.69,.88,.32)*filtered*(sigma*.091+shafts*.17);
+    float forward=min(phase,1.48)*litMist;
+    solar+=vec3(.96,.862,.635)*forward*(shafts*7.9+sigma*mix(.52,1.71,smoothstep(.15,2.3,h)));
+    if(fire.w>.005){
+        vec3 v=fire.xyz-p;float dist2=dot(v,v);
+        float radiant=fire.w*exp(-dist2*.06)/(1.+1.32*dist2);
+        src+=vec3(1.,.37,.092)*radiant*(sigma*6.4+.092*gate);
+    }
+    return vec4(src,sigma+.20*shafts*litMist);
+}
+vec4 prevLayer(vec2 uv,int k,float band){
+    vec2 pos=clamp(uv,.5/g.cell.xy,1.-.5/g.cell.xy);
+    vec2 q=(pos+vec2(k%8,k/8))/vec2(8.,g.cell.z/8.);
+    return textureLod(lastVolume,vec2(q.x,(q.y+band)*.5),0.);
+}
+vec4 reprojection(vec2 uv,float k,float band){
+    k=clamp(k,0.,g.cell.z-1.);int i=int(k);
+    return mix(prevLayer(uv,i,band),prevLayer(uv,min(i+1,int(g.cell.z)-1),band),fract(k));
+}
+void main(){
+    ivec3 id=ivec3(gl_GlobalInvocationID);
+    if(any(greaterThanEqual(id,ivec3(g.cell.xyz))))return;
+    vec2 uv=(vec2(id.xy)+.5)/g.cell.xy;
+    float k=float(id.z);
+    vec3 v=rayAt(uv),dir=normalize(v);
+    float z=zAt(k+.5);
+    vec3 center=g.eyeTime.xyz+z*v;
+    vec4 fire=texelFetch(flare,ivec2(0),0);
+    // Symmetric quadrature. No per-frame random offsets or camera-dependent shadow phase.
+    vec4 state=vec4(0);vec3 direct=vec3(0);
+    // More samples in the far slices where the depth step exceeds the beam width.
+    int taps=z>8.?4:2;
+    for(int i=0;i<taps;i++){
+        float u=(float(i)+.5)/float(taps);
+        vec3 flux;
+        state+=coefficients(g.eyeTime.xyz+v*zAt(k+u),dir,z,fire,flux);
+        direct+=flux;
+    }
+    state/=float(taps);direct/=float(taps);
+    if(g.fwdValid.w>.5){
+        vec3 rel=center-g.oldEye.xyz;
+        float oldZ=dot(rel,g.oldFwd.xyz);
+        vec2 prevUV=.5+.5*vec2(dot(rel,g.oldRight.xyz),-dot(rel,g.oldUp.xyz))*g.oldProj.xy/max(.01,oldZ);
+        if(oldZ>.03&&oldZ<72.&&all(greaterThan(prevUV,vec2(.002)))&&all(lessThan(prevUV,vec2(.998)))){
+            vec4 prior=reprojection(prevUV,layerAt(oldZ)-.5,0.);
+            vec3 prevDirect=reprojection(prevUV,layerAt(oldZ)-.5,1.).rgb;
+            // Only coefficients are reused. The previous scene/depth, silhouettes and ray integral never bleed into this frame.
+            vec4 limit=.28*state+vec4(.002,.002,.002,.001);
+            vec3 slack=.28*direct+.0015;
+            float delta=length((state-prior)/(limit+.0001));
+            float ds=length((direct-prevDirect)/slack);
+            float weight=mix(.82,.19,smoothstep(.64,2.9,delta));
+            // Froxel centres are unjittered. Only the depth buffer uses projection jitter.
+            weight*=smoothstep(.983,.999,dot(g.oldFwd.xyz,g.fwdValid.xyz));
+            weight*=smoothstep(.004,.032,min(min(prevUV.x,prevUV.y),min(1.-prevUV.x,1.-prevUV.y)));
+            weight*=1.-.8*fire.w*exp(-.20*dot(center-fire.xyz,center-fire.xyz));
+            state=mix(state,clamp(prior,state-limit,state+limit),weight);
+            float ws=mix(.82,.19,smoothstep(.64,2.9,ds))*smoothstep(.983,.999,dot(g.oldFwd.xyz,g.fwdValid.xyz));
+            ws*=smoothstep(.004,.032,min(min(prevUV.x,prevUV.y),min(1.-prevUV.x,1.-prevUV.y)));
+            direct=mix(direct,clamp(prevDirect,direct-slack,direct+slack),ws);
+        }
+    }
+    ivec2 cell=address(id.xy,id.z);
+    imageStore(currentVolume,cell,state);
+    imageStore(currentVolume,cell+ivec2(0,imageSize(currentVolume).y/2),vec4(direct,0));
+}

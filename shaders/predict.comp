@@ -1,0 +1,22 @@
+// Midpoint semi-Lagrangian predictor and cell-centred angular velocity.
+// Keep these quantities in world space to avoid dependence on screen coverage.
+layout(local_size_x=8,local_size_y=1,local_size_z=8) in;
+layout(binding=1) uniform sampler2D fieldOld;
+layout(binding=2,rgba16f) uniform writeonly image2D prediction;
+layout(binding=3,rgba16f) uniform writeonly image2D rotation;
+vec3 vel(ivec3 i){return texelFetch(fieldOld,airIx(i),0).xyz;}
+void main(){
+    ivec3 i=ivec3(gl_GlobalInvocationID);
+    ivec2 px=airIx(i);
+    if(g.control.z<.5){
+        imageStore(prediction,px,vec4(0));imageStore(rotation,px,vec4(0));return;
+    }
+    float dt=g.rightDt.w;
+    vec3 pos=low+(vec3(i)+.5)*dx;
+    vec3 halfV=airFetch(fieldOld,pos-.5*dt*vel(i)).xyz;
+    imageStore(prediction,px,airFetch(fieldOld,pos-dt*halfV));
+    ivec3 x=ivec3(1,0,0),y=x.zxy,z=x.yzx;
+    vec3 a=vel(i+x)-vel(i-x),b=vel(i+y)-vel(i-y),c=vel(i+z)-vel(i-z);
+    vec3 omega=vec3(b.z-c.y,c.x-a.z,a.y-b.x)/(2.*dx);
+    imageStore(rotation,px,vec4(omega,length(omega)));
+}

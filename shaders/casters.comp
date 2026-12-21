@@ -1,0 +1,36 @@
+// Reconstruct the currently visible geometric silhouettes in the same light space
+// as the offline canopy. Also gather orange emissive pixels before any fog is applied.
+layout(local_size_x=8,local_size_y=8) in;
+layout(binding=1) uniform sampler2D depthImage;
+layout(binding=2) uniform sampler2D scene;
+layout(binding=3,r32ui) uniform uimage2D moving;
+layout(binding=4,rgba16f) uniform writeonly image2D patches;
+shared vec4 votes[64];
+void main(){
+    ivec2 px=ivec2(gl_GlobalInvocationID.xy),dim=textureSize(depthImage,0);
+    uint l=gl_LocalInvocationIndex;
+    vec4 vote=vec4(0);
+    if(all(lessThan(px,dim))){
+        vec2 uv=(vec2(px)+.5-g.control.xy)/vec2(dim);
+        float z=eyeZ(texelFetch(depthImage,px,0).r);
+        vec3 p=g.eyeTime.xyz+z*rayAt(uv);
+        vec2 q=sunXZ(p);
+        if(z<43. && p.y>-.75 && p.y<26. && max(abs(q.x),abs(q.y))<31.98){
+            ivec2 s=ivec2((q/64.+.5)*1536.);
+            imageAtomicMax(moving,s,uint(2048.*(p.y+2.)));
+        }
+        if(g.options.y>.5 && z>1.4 && z<34. && distance(p,g.hero.xyz+vec3(0,.96,0))>1.47){
+            vec3 c=textureLod(scene,uv,0.).rgb;
+            float lum=smoothstep(.82,.98,c.r)*smoothstep(.25,.48,c.g)*
+                      smoothstep(.095,.27,c.r-c.b)*smoothstep(.03,.19,c.r-c.g);
+            lum*=smoothstep(.065,.26,c.g-c.b);
+            vote=vec4(p,1.)*lum;
+        }
+    }
+    votes[l]=vote;barrier();
+    for(uint d=32;d>0;d>>=1){if(l<d)votes[l]+=votes[l+d];barrier();}
+    if(l==0){
+        vec4 q=votes[0];
+        imageStore(patches,ivec2(gl_WorkGroupID.xy),vec4(q.xyz/max(q.w,.01),q.w/64.));
+    }
+}

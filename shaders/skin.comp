@@ -1,0 +1,54 @@
+// Expand motion-vector capture triangles using the original skinned clip-space vertices.
+layout(local_size_x=128) in;
+layout(std430,binding=1) readonly buffer Capture {vec4 clip[];} cap;
+layout(std430,binding=2) readonly buffer Index {uvec4 tris[];} indexIn;
+layout(std430,binding=3) writeonly buffer Mesh {float xyz[];} stream;
+layout(binding=4,r32ui) uniform uimage2D collision;
+layout(std430,binding=5) buffer Hits {uint value[];} hit;
+vec3 unpackClip(vec4 c,bool old){
+    vec2 jitter=old?g.oldJitter.xy:g.control.xy;
+    vec2 xy=(c.xy-c.w*vec2(2,-2)*jitter/g.render.xy)/(old?g.oldProj.xy:g.proj.xy);
+    vec3 d=old?g.oldRight.xyz*xy.x+g.oldUp.xyz*xy.y+g.oldFwd.xyz*c.w:
+               g.rightDt.xyz*xy.x+g.upGain.xyz*xy.y+g.fwdValid.xyz*c.w;
+    return (old?g.oldEye.xyz:g.eyeTime.xyz)+.01*d;
+}
+layout(binding=6,r32ui) uniform uimage2D blade;
+void impulse(vec3 p,vec3 v,bool weapon){
+    float speed=length(v);if(speed<.73||speed>58.)return;
+    vec3 axis=v/max(speed,.01);
+    uint packed=packUnorm4x8(vec4(axis*.5+.5,min(.995,speed*(weapon?.099:.058))));
+    ivec3 i=ivec3(floor((p-low)/dx));
+    if(any(lessThan(i,ivec3(0)))||any(greaterThanEqual(i,airDim)))return;
+    if(weapon){if(speed>1.86)imageAtomicMax(blade,airIx(i),packed);}
+    else imageAtomicMax(collision,airIx(i),packed);
+}
+void main(){
+    uint i=gl_GlobalInvocationID.x;if(i>=uint(g.render.z))return;
+    uvec4 t=indexIn.tris[i];
+    uint kind=t.x>>28;bool weapon=kind==1u;
+    t.x&=0x0fffffffu;
+    vec3 p[3];bool valid=true;
+    for(int j=0;j<3;j++){
+        p[j]=unpackClip(cap.clip[t[j]],false);
+        valid=valid&&all(lessThan(abs(p[j]),vec3(70.,31.,70.)));
+    }
+    vec3 center=(p[0]+p[1]+p[2])/3.;
+    float dist=distance(center,g.hero.xyz);
+    bool close=dist<5.8||(g.beast.w>0. && distance(center,g.beast.xyz)<13.*max(.8,g.beast.w));
+    valid=valid&&close&&length(p[1]-p[0])<6.&&length(p[2]-p[0])<6.;
+    for(int j=0;j<3;j++)for(int k=0;k<3;k++)stream.xyz[i*9u+3u*uint(j)+uint(k)]=valid?p[j][k]:0.;
+    if(!valid)return;
+    if((i&15u)==0u)atomicAdd(hit.value[7],1u);
+    if(weapon)atomicAdd(hit.value[8],1u);
+    if((kind==2u||kind==3u)&&(i&15u)==0u)atomicAdd(hit.value[9u+kind],1u);
+    if(t.w!=0x7fffffffu&&g.fwdValid.w>.5&&g.rightDt.w>.001){
+        vec3 old=unpackClip(cap.clip[int(t.x)+int(t.w)],true);
+        vec3 v=(p[0]-old)/g.rightDt.w;
+        if(length(v)>.73&&length(v)<58.){
+            impulse(p[0],v,weapon);
+            impulse(center,v,weapon);
+            if(weapon){impulse(.5*(p[0]+old),v,true);atomicAdd(hit.value[9],1u);}
+            if((i&15u)==0u)atomicAdd(hit.value[10],1u);
+        }
+    }
+}

@@ -1,0 +1,48 @@
+// Post-DLSS, pre-HUD. Camera reprojection of static radiance, with a depth guard.
+// No reuse across silhouettes, live character motion, large colour changes or cuts.
+layout(local_size_x=8,local_size_y=8) in;
+layout(binding=1) uniform sampler2D current;
+layout(binding=2) uniform sampler2D prior;
+layout(binding=3,rgba16f) uniform writeonly image2D saved;
+layout(binding=4,rgba8) uniform image2D scene;
+float luminance(vec3 x){return dot(x,vec3(.2126,.7152,.0722));}
+void main(){
+    ivec2 px=ivec2(gl_GlobalInvocationID.xy),dim=imageSize(scene);
+    if(any(greaterThanEqual(px,dim)))return;
+    vec2 uv=(vec2(px)+.5)/vec2(dim);
+    vec4 c=texelFetch(current,px,0);
+    vec3 rgb=c.rgb;
+    if(c.w>0.&&g.fwdValid.w>.5){
+        vec3 world=g.eyeTime.xyz+rayAt(uv)*c.w;
+        vec3 delta=world-g.oldEye.xyz;
+        float depth=dot(delta,g.oldFwd.xyz);
+        vec2 prev=.5+.5*vec2(dot(delta,g.oldRight.xyz),-dot(delta,g.oldUp.xyz))*g.oldProj.xy/max(.01,depth);
+        if(depth>.05&&all(greaterThan(prev,vec2(.001)))&&all(lessThan(prev,vec2(.999)))&&prev.x>g.control.w){
+            vec4 history=textureLod(prior,prev,0.);
+            float agree=1.-smoothstep(.002,.014,abs(history.w-depth)/max(depth,1.));
+            float actor=1.-smoothstep(1.12,2.35,length(world-g.hero.xyz-vec3(0,1,0)));
+            if(g.beast.w>.01)actor=max(actor,1.-smoothstep(2.3,4.6,length(world-g.beast.xyz-vec3(0,1.7,0))*1./max(.8,g.beast.w)));
+            if(agree>.01){
+                vec3 mn=c.rgb,mx=c.rgb,mean=c.rgb;
+                for(int j=0;j<4;j++){
+                    ivec2 v=ivec2(j==0?1:j==1?-1:0,j==2?1:j==3?-1:0);
+                    vec3 k=texelFetch(current,clamp(px+v,ivec2(0),dim-1),0).rgb;
+                    mn=min(mn,k);mx=max(mx,k);mean+=k;
+                }
+                vec3 span=mx-mn;
+                float diff=length(history.rgb-c.rgb);
+                vec3 pad=min(vec3(.035),.014+.13*span);
+                vec3 last=clamp(history.rgb,mn-pad,mx+pad);
+                float w=.835*agree*(1.-smoothstep(.052,.18,diff))*(1.-.91*actor);
+                w*=smoothstep(.984,.999,dot(g.oldFwd.xyz,g.fwdValid.xyz));
+                w*=1.-.42*smoothstep(.068,.32,luminance(span));
+                rgb=mix(c.rgb,last,w);
+                // Counter subpixel reconstruction loss without sharpening new disocclusions.
+                rgb+=w*.24*(c.rgb-mean*.2);
+                rgb=clamp(rgb,mn-pad,mx+pad);
+            }
+        }
+    }
+    imageStore(saved,px,vec4(rgb,c.w));
+    if(uv.x>=g.control.w)imageStore(scene,px,vec4(rgb,imageLoad(scene,px).a));
+}

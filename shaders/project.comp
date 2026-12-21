@@ -1,0 +1,11 @@
+layout(local_size_x=8,local_size_y=1,local_size_z=8) in;
+layout(binding=1) uniform sampler2D field;
+layout(binding=2) uniform sampler2D pressure;
+layout(binding=3,rgba16f) uniform writeonly image2D projected;
+float P(ivec3 i){return texelFetch(pressure,airIx(i),0).r;}
+void main(){
+    ivec3 i=ivec3(gl_GlobalInvocationID),x=ivec3(1,0,0),y=x.zxy,z=x.yzx;
+    vec3 grad=vec3(P(i+x)-P(i-x),P(i+y)-P(i-y),P(i+z)-P(i-z))*.5;
+    vec4 q=texelFetch(field,airIx(i),0);
+    imageStore(projected,airIx(i),vec4(clamp(q.xyz-grad,vec3(-9),vec3(9)),q.w));
+}

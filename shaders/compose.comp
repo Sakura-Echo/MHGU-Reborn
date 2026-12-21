@@ -1,0 +1,86 @@
+layout(local_size_x=8,local_size_y=8) in;
+layout(binding=1) uniform sampler2D depthBuffer;
+layout(binding=2) uniform sampler2D summed;
+layout(binding=3) uniform sampler2D flare;
+layout(binding=4,rgba8) uniform image2D scene;
+layout(binding=5) uniform sampler2D rtSun;
+layout(binding=6) uniform sampler2D indirect;
+layout(binding=7,rgba16f) uniform writeonly image2D candidate;
+vec3 deltaAt(ivec2 px,ivec2 sz,vec3 p){
+    px=clamp(px,ivec2(0),sz-1);
+    vec2 uv=(vec2(px)+.5-g.control.xy)/vec2(sz);
+    return g.eyeTime.xyz+eyeZ(texelFetch(depthBuffer,px,0).r)*rayAt(uv)-p;
+}
+vec3 normalAt(ivec2 px,ivec2 sz,vec3 p,vec3 ray){
+    vec3 a=deltaAt(px+ivec2(2,0),sz,p),b=deltaAt(px-ivec2(2,0),sz,p);
+    vec3 c=deltaAt(px+ivec2(0,2),sz,p),d=deltaAt(px-ivec2(0,2),sz,p);
+    vec3 n=cross(dot(a,a)<dot(b,b)?a:-b,dot(c,c)<dot(d,d)?c:-d);
+    if(dot(n,n)<1e-18)return -normalize(ray);
+    return dot(n,ray)>0.?-normalize(n):normalize(n);
+}
+vec4 at(vec2 uv,float z){
+    float k=layerAt(z);
+    if(k<1.)return mix(vec4(0,0,0,1),planeFetch(summed,uv,0),k);
+    return volumeFetch(summed,uv,k-1.);
+}
+void main(){
+    ivec2 p=ivec2(gl_GlobalInvocationID.xy),dim=imageSize(scene);
+    if(any(greaterThanEqual(p,dim)))return;
+    vec2 uv=(vec2(p)+.5)/vec2(dim);
+    if(uv.x<g.control.w){imageStore(candidate,p,vec4(imageLoad(scene,p).rgb,0));return;}
+    ivec2 dims=textureSize(depthBuffer,0);
+    vec2 samplePos=uv*vec2(dims)+g.control.xy-.5;
+    ivec2 ul=ivec2(floor(samplePos));vec2 f=fract(samplePos);
+    vec4 v=vec4(0);float z=0.,nearZ=100.,farZ=0.;
+    // Evaluate transmittance independently for coverage samples to avoid mid-air
+    // interpolated surfaces at silhouettes. Depth is the jittered render size, not the output size.
+    for(int y=0;y<2;y++)for(int x=0;x<2;x++){
+        float tap=eyeZ(texelFetch(depthBuffer,clamp(ul+ivec2(x,y),ivec2(0),dims-1),0).r);
+        float w=(x==0?1.-f.x:f.x)*(y==0?1.-f.y:f.y);
+        nearZ=min(nearZ,tap);farZ=max(farZ,tap);
+        v+=at(uv,tap)*w;z+=tap*w;
+    }
+    vec4 base=imageLoad(scene,p),fire=texelFetch(flare,ivec2(0),0);
+    vec3 L=v.rgb;
+    float edge=smoothstep(.018,.14,(farZ-nearZ)/max(z,.1));
+    if(fire.w>.01){
+        vec3 delta=g.eyeTime.xyz+rayAt(uv)*z-fire.xyz;
+        float d2=dot(delta,delta);
+        L+=fire.w*.54*exp(-d2*.31)*vec3(1.,.345,.065)*(.20+base.rgb);
+    }
+    // Modest local modulation under leaves, keeping the base game's hue and water reflections.
+    if(g.options.z>.5&&z<46.&&z>1.){
+        vec3 world=g.eyeTime.xyz+rayAt(uv)*z;
+        vec2 xz=sunXZ(world);
+        float keep=1.-smoothstep(38.,41.8,max(abs(xz.x),abs(xz.y)));
+        if(keep>.001){
+            vec4 sunlit=sunSample(rtSun,world+vec3(0,.068,0));
+            float strength=(1.-edge)*keep*smoothstep(1.,4.,z)*(1.-smoothstep(36.,46.,z));
+            float actor=sunlit.z;
+            vec3 dapples=vec3(.148,.115,.061)*sunlit.x*(.20+.91*sunlit.w)+vec3(-.044,-.015,-.062)*sunlit.y
+                      -vec3(.18,.158,.12)*actor;
+            float weight=giFade(world);
+            if(g.cell.w>.5&&weight>.001){
+                vec3 n=normalAt(ivec2(samplePos+.5),dims,world,rayAt(uv));
+                vec3 origin=world+.22*n;
+                vec3 gi=bounce(indirect,origin);
+                vec4 moment=giFetch(indirect,origin,2);
+                float cosine=clamp(1.+1.45*dot(n,moment.xyz)/max(.02,moment.w),.34,1.73);
+                vec3 E=gi*cosine;
+                float ambientOcclusion=clamp(giFetch(indirect,origin,0).a*2.25,0.,1.);
+                // The game already includes painted ambient light. Give up a fraction
+                // of that baseline in exchange for actual incident reflected radiance.
+                dapples+=weight*((vec3(.61,.62,.70)*E/(.30+E))-vec3(.181,.167,.147)+.044*ambientOcclusion);
+            }
+            // Only reduce positive relighting on surfaces already bright in the game.
+            float peak=max(base.r,max(base.g,base.b));
+            vec3 extra=max(dapples,vec3(0));
+            dapples-=extra*.89*smoothstep(.47,.88,peak);
+            base.rgb*=1.+strength*dapples*clamp(1.1-base.rgb,.25,.95);
+        }
+    }
+    vec3 thru=base.rgb*v.a;
+    vec3 span=max(1.-thru,vec3(.009));
+    vec3 rgb=thru+span*(1.-exp(-L/span));
+    imageStore(candidate,p,vec4(rgb,edge>.33?-z:z));
+}

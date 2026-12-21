@@ -1,0 +1,124 @@
+layout(local_size_x=8,local_size_y=1,local_size_z=8) in;
+layout(binding=1) uniform sampler2D fieldOld;
+layout(binding=2) uniform sampler2D river;
+layout(binding=3) uniform sampler2D curlMap;
+layout(binding=4) uniform sampler2D flare;
+layout(binding=5,rgba16f) uniform writeonly image2D transported;
+layout(binding=6,r32ui) readonly uniform uimage2D contacts;
+layout(binding=7,r32ui) readonly uniform uimage2D bladeMap;
+uint sampleBody(ivec3 i,bool blade){
+    return blade?imageLoad(bladeMap,airIx(i)).r:imageLoad(contacts,airIx(i)).r;
+}
+// A swept impulse per animated mesh cell. Neighbour sampling moves mist out of the core,
+// into the shear layer, even when the hunter stands still and only the weapon moves.
+void stir(inout vec4 q,ivec3 i,vec3 p,float wet,float dt,bool blade){
+    if(blade&&(g.options.w<.5||distance(p,g.hero.xyz)>5.4))return;
+    if(g.render.z<1.)return;
+    if(distance(p,g.hero.xyz)>5.6&&(g.beast.w<=.0||distance(p,g.beast.xyz)>13.*max(1.,g.beast.w)))return;
+    const ivec3 axes[6]=ivec3[](ivec3(1,0,0),ivec3(-1,0,0),ivec3(0,1,0),ivec3(0,-1,0),ivec3(0,0,1),ivec3(0,0,-1));
+    uint raw=sampleBody(i,blade);float core=unpackUnorm4x8(raw).w;
+    vec3 normal=vec3(0.);
+    float reach=0.;
+    for(int k=0;k<6;k++)for(int j=1;j<=3;j++){
+        uint hit=sampleBody(i+axes[k]*j,blade);
+        float influence=unpackUnorm4x8(hit).w*(1.-float(j)*.147);
+        if(influence>reach){normal=-vec3(axes[k]);reach=influence;}
+        raw=max(hit,raw);
+    }
+    if(!bool(raw))return;
+    vec4 impulse=unpackUnorm4x8(raw);
+    vec3 axis=impulse.xyz*2.-1.;
+    float force=max(core,reach);
+    vec3 curl=cross(axis,normal);
+    vec3 wake=axis*6.0+normal*4.9+curl*2.8+vec3(0,1.45,0);
+    if(blade)wake+=curl*4.4+axis*2.4;
+    q.xyz=mix(q.xyz,wake,1.-exp(-dt*force*(blade?21.:15.)));
+    q.w*=exp(-dt*core*27.);
+    q.w+=dt*(1.-core)*reach*(blade?(8.9+wet*9.5):(4.0+wet*8.0));
+}
+void body(inout vec4 q,vec3 p,vec4 loc,vec4 vel,vec2 axis,float dt,bool large,float wet,float noiseVal){
+    if(loc.w<=0.)return;
+    float scale=loc.w,rad=(large?1.72:.60)*scale;
+    vec3 off=p-loc.xyz;float reach=(large?3.75:.34)*scale;
+    vec3 v=vel.xyz;float speed=min(length(v),14.);
+    vec2 heading=axis;
+    if(speed>1.3)heading=mix(heading,normalize(v.xz+vec2(0.00001)),.62);
+    heading/=max(.001,length(heading));
+    if(dot(off.xz,off.xz)>sq(reach+rad*3.5))return;
+    vec3 center=vec3(heading.x,0,heading.y)*clamp(dot(heading,off.xz),-reach,reach*.67);
+    vec3 rel=off-center;rel.y=(off.y-(large?1.26:.70)*scale)*(large?.83:.55);
+    float d=length(rel)/rad,core=1.-smoothstep(.52,1.47,d),ring=exp(-sq((d-1.32)*2.35));
+    vec3 n=rel/max(.12,length(rel));n.y=clamp(n.y,-.20,.4);
+    float m=smoothstep(.07,2.65,speed);
+    vec3 tangent=vec3(-n.z,.28,n.x);
+    float spin=sin(dot(off,vec3(1.2,1.45,-.88))*1.6+g.eyeTime.w*3.);
+    vec3 drag=.46*v+(1.35+speed*.58)*n+vec3(0,.74,0)+tangent*spin*2.2;
+    q.xyz+=dt*9.4*(core+.52*ring)*m*drag;
+    q.w*=exp(-dt*core*(1.42+16.0*m));
+    // Vapour displaced by the leading face condenses on the shear boundary.
+    float plume=exp(-sq((off.y-.46*scale)/(.74*scale)));
+    vec2 sweep=vec2(-heading.y,heading.x);
+    float side=dot(off.xz,sweep),aft=-dot(off.xz,heading);
+    float reachBack=(large?5.25:2.54)*scale;
+    float wing=exp(-sq((abs(side)-rad*1.25-.17*aft)/(.35*rad+.18))
+                   -sq((aft-.51*reachBack)/(.60*reachBack)));
+    float moisture=(.39+wet*.61)*clamp(.95+.32*noiseVal,.36,1.6);
+    q.w+=dt*m*moisture*((large?11.0:11.8)*ring*plume+(large?7.1:8.1)*wing*plume);
+    q.xyz+=dt*m*wing*plume*vec3(-sweep.x*sign(side)*spin,1.15,-sweep.y*sign(side)*spin)*10.5;
+    // Advect the low-pressure corridor after the actor has passed.
+    q.w*=exp(-dt*m*exp(-sq(side/rad)-sq((aft-.22*reachBack)/reachBack))*plume*9.0);
+}
+void main(){
+    ivec3 i=ivec3(gl_GlobalInvocationID);
+    vec3 p=low+dx*(vec3(i)+.5);
+    float dt=g.rightDt.w, t=g.eyeTime.w;
+    vec4 bed=textureLod(river,p.xz/160.+.5,0.);
+    float h=p.y-bed.z;
+    vec3 drift=vec3(.68,.025,-.36);
+    vec3 st=p-drift*t;
+    vec4 n=turbulence(curlMap,st*vec3(.063,.105,.063));
+    vec4 f=turbulence(curlMap,(p-drift.zxy*t*.29-drift*t*.83)*.135+n.xyz*.022);
+    float rolls=smoothstep(-.76,.97,n.w*.74+f.w*.48);
+    float wet=bed.x*.76+.24*bed.y;
+    float blanket=exp(-sq((h-.19-.22*rolls)/(.32+rolls*.35)));
+    float eddies=exp(-sq((h-.31-.22*n.w)/(.6+.48*rolls)));
+    float branch=exp(-sq((h-1.75-.3*f.w)/1.21))*smoothstep(.1,1.45,n.w+.41*f.w);
+    float target=(.105+.33*rolls)*blanket+wet*(.19+1.92*rolls)*eddies+branch*.48;
+    target*=smoothstep(-.25,.06,h);
+    vec3 desired=drift+vec3(.37,.14,.30)*n.xyz+vec3(.13,.06,.15)*f.zxy;
+    desired.xz+=wet*vec2(.19,-.15);
+    vec4 q=vec4(desired,target);
+    if(g.control.z>.5){
+        // Midpoint backtrace of the persistent world grid. Wind and condensation act on separate timescales.
+        vec3 oldV=texelFetch(fieldOld,airIx(i),0).xyz;
+        vec3 halfV=airFetch(fieldOld,p-.5*dt*oldV).xyz;
+        q=airFetch(fieldOld,p-dt*halfV);
+        q.xyz=mix(q.xyz,desired,1.-exp(-dt*1.32));
+        q.w=mix(q.w,target,1.-exp(-dt*mix(.51,1.1,wet)));
+        q.y+=.29*dt*(q.w-.17);
+    }
+    if(g.options.x>.5){
+        body(q,p,g.hero,g.heroSpeed,g.axes.xy,dt,false,wet,f.w);
+        body(q,p,g.beast,g.beastSpeed,g.axes.zw,dt,true,wet,f.w);
+        stir(q,i,p,wet,dt,false);
+        stir(q,i,p,wet,dt,true);
+        if(g.options.w>.5&&g.swing.w>.0){
+            vec3 a=g.swing.xyz;
+            vec3 b=g.oldSwing.w>0.&&length(g.oldSwing.xyz-a)<2.?g.oldSwing.xyz:a;
+            vec3 dir=a-b;
+            vec3 v=p-(b+dir*sat(dot(p-b,dir)/max(.001,dot(dir,dir))));
+            float r=length(v)/max(.4,g.swing.w+.34),k=exp(-r*r),rim=exp(-sq((r-1.13)*2.05));
+            vec3 tangent=cross(vec3(.16,1.,.13),v);
+            q.xyz+=dt*k*(tangent*51.+vec3(0.,12.,0.)+dir*73.);
+            q.w*=exp(-dt*22.*k);
+            q.w+=dt*(.44+.56*wet)*9.*rim;
+        }
+        vec4 flash=texelFetch(flare,ivec2(0),0);
+        vec3 v=p-flash.xyz;float k=exp(-.43*dot(v,v))*flash.w;
+        q.xyz+=dt*k*(v+vec3(0,1.6,0))*8.;q.w*=exp(-dt*3.2*k);
+    }
+    q.y=max(q.y,-max(0.,h)*2.2);
+    q.w*=smoothstep(-.30,-.04,h);
+    q.xyz*=min(1.,9./max(length(q.xyz),.01));
+    imageStore(transported,airIx(i),vec4(q.xyz,clamp(q.w,0.,3.)));
+}

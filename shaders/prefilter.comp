@@ -1,0 +1,19 @@
+layout(local_size_x=8,local_size_y=8) in;
+layout(binding=1) uniform sampler2D rawMap;
+layout(binding=2,rgba16f) uniform writeonly image2D filteredSun;
+void main(){
+    ivec3 id=ivec3(gl_GlobalInvocationID);
+    vec2 m=((vec2(id.xy)+.5)/576.-.5)*84.;
+    float h=cellY(id.z);
+    vec4 core=vec4(0),outer=vec4(0);
+    // Fixed stratified disk of 32 taps with a 2-ring outer estimate of local sky.
+    for(int k=0;k<32;k++){
+        float angle=float(k)*2.39996323;
+        vec2 offset=vec2(cos(angle),sin(angle))*sqrt((float(k)+.5)/32.);
+        core+=transmission(rawMap,m+.134*offset,h,.255);
+        if((k&1)==0)outer+=transmission(rawMap,m+1.24*offset,h,.285);
+    }
+    core*=1./32.;outer*=1./16.;
+    float gap=smoothstep(.105,.815,core.w*.435+max(0.,core.x-outer.x)*1.94);
+    imageStore(filteredSun,id.xy+576*sunTile(id.z),vec4(core.xyz,gap));
+}

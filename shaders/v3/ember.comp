@@ -1,0 +1,33 @@
+// Pick the most coherent hot patch, not an average of unrelated lights.
+// Keep a short, decaying world-space estimate when a flame leaves the view.
+layout(local_size_x=256) in;
+layout(binding=1) uniform sampler2D patches;
+layout(binding=2,rgba16f) uniform image2D flare;
+shared vec4 estimates[256];
+void main(){
+    uint i=gl_LocalInvocationIndex;
+    ivec2 sz=textureSize(patches,0);vec4 best=vec4(0);
+    for(int j=int(i);j<sz.x*sz.y;j+=256){
+        ivec2 p=ivec2(j%sz.x,j/sz.x);
+        vec4 q=texelFetch(patches,p,0);
+        if(q.w<.025)continue;
+        float weight=q.w;
+        for(int y=-2;y<=2;y++)for(int x=-2;x<=2;x++){
+            vec4 a=texelFetch(patches,clamp(p+ivec2(x,y),ivec2(0),sz-1),0);
+            weight+=a.w*(1.-smoothstep(.48,2.35,length(q.xyz-a.xyz)));
+        }
+        if(weight>best.w)best=vec4(q.xyz,weight);
+    }
+    estimates[i]=best;barrier();
+    for(uint d=128;d>0;d>>=1){if(i<d&&estimates[i+d].w>estimates[i].w)estimates[i]=estimates[i+d];barrier();}
+    if(i==0){
+        vec4 old=g.fwdValid.w>.5?imageLoad(flare,ivec2(0)):vec4(0);
+        vec4 f=estimates[0];float confirmed=smoothstep(4.7,13.0,f.w);
+        if(confirmed>.01 && g.options.y>.5){
+            float keep=distance(f.xyz,old.xyz)<2.7&&old.w>.01?.65:0.;
+            f.xyz=mix(f.xyz,old.xyz,keep);
+            f.w=mix(confirmed,old.w,keep*.74);
+        }else f=vec4(old.xyz,old.w*exp(-8.*g.rightDt.w));
+        imageStore(flare,ivec2(0),f);
+    }
+}

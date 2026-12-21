@@ -1,0 +1,10 @@
+layout(local_size_x=8,local_size_y=1,local_size_z=8) in;
+layout(binding=1) uniform sampler2D flow;
+layout(binding=2,r32f) uniform writeonly image2D divergence;
+vec3 V(ivec3 i){return texelFetch(flow,airIx(i),0).xyz;}
+void main(){
+    ivec3 i=ivec3(gl_GlobalInvocationID);
+    ivec3 x=ivec3(1,0,0),y=x.zxy,z=x.yzx;
+    float d=V(i+x).x-V(i-x).x+V(i+y).y-V(i-y).y+V(i+z).z-V(i-z).z;
+    imageStore(divergence,airIx(i),vec4(d*.5));
+}

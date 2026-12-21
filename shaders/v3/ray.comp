@@ -1,0 +1,70 @@
+#version 460
+#extension GL_EXT_ray_query : require
+// World-space orthographic sun rays. One traversal records the nearest solid and
+// three transmissive layers; the same solution shades both surfaces and fog.
+layout(local_size_x=8,local_size_y=8) in;
+layout(binding=0) uniform accelerationStructureEXT world;
+layout(std430,binding=1) readonly buffer Geometry {uint data[];} scene;
+layout(binding=2,rgba16f) uniform writeonly image2D map;
+layout(std430,binding=3) buffer Counts {uint value[];} stats;
+layout(push_constant) uniform State {float clock; uint sampleHits; uint size; uint mask;} g;
+const vec3 sun=vec3(.118,.870,-.478);
+float alphaAt(ivec2 p,uint base){
+    uvec2 i=uvec2(p)&uvec2(1023);
+    uint addr=i.x+i.y*1024u;
+    uint packed=scene.data[base+(addr>>2)];
+    return float((packed>>((addr&3u)*8u))&255u)*(1./255.);
+}
+float cutout(uint i,vec2 bc,vec3 point) {
+    uint m=8u+9u*(scene.data[2]+scene.data[3]),p=m+8u*i;
+    vec2 uv0=uintBitsToFloat(uvec2(scene.data[p],scene.data[p+1u]));
+    vec2 uv1=uintBitsToFloat(uvec2(scene.data[p+2u],scene.data[p+3u]));
+    vec2 uv2=uintBitsToFloat(uvec2(scene.data[p+4u],scene.data[p+5u]));
+    uint layer=uint(uintBitsToFloat(scene.data[p+6u])+.5);
+    uint base=m+8u*scene.data[3]+layer*262144u;
+    vec2 uv=uv0+bc.x*(uv1-uv0)+bc.y*(uv2-uv0);
+    vec2 s=uv*1024.-.5;
+    // Small displacements are coherent in the branches' world space.
+    s+=1.8*sin(point.xz*.71+point.y*.31+vec2(.78,.94)*g.clock);
+    ivec2 j=ivec2(floor(s));vec2 f=fract(s);
+    float a=mix(mix(alphaAt(j,base),alphaAt(j+ivec2(1,0),base),f.x),
+                mix(alphaAt(j+ivec2(0,1),base),alphaAt(j+1,base),f.x),f.y);
+    return smoothstep(.15,.89,a);
+}
+void main(){
+    ivec2 i=ivec2(gl_GlobalInvocationID.xy);
+    vec2 m=((vec2(i)+.5)/float(g.size)-.5)*84.;
+    vec3 origin=vec3(m.x,0.,m.y)+sun*(74./sun.y);
+    vec3 dir=-normalize(sun);
+    rayQueryEXT query;
+    rayQueryInitializeEXT(query,world,gl_RayFlagsNoneEXT,g.mask,origin,.002,dir,105.);
+    vec3 h=vec3(-99),a=vec3(0);uint gaps=0u,cards=0u;
+    while(rayQueryProceedEXT(query)){
+        if(rayQueryGetIntersectionTypeEXT(query,false)!=gl_RayQueryCandidateIntersectionTriangleEXT)continue;
+        vec3 hit=origin+dir*rayQueryGetIntersectionTEXT(query,false);
+        uint tri=rayQueryGetIntersectionPrimitiveIndexEXT(query,false);
+        float k=cutout(tri,rayQueryGetIntersectionBarycentricsEXT(query,false),hit);
+        cards++;
+        if(k<.025){gaps++;continue;}
+        float y=hit.y;
+        if(y>h.x){h=vec3(y,h.xy);a=vec3(k,a.xy);}
+        else if(y>h.y){h.yz=vec2(y,h.y);a.yz=vec2(k,a.y);}
+        else if(y>h.z){h.z=y;a.z=k;}
+    }
+    float opaque=-99.,actor=0.;
+    if(rayQueryGetIntersectionTypeEXT(query,true)==gl_RayQueryCommittedIntersectionTriangleEXT){
+        opaque=origin.y+dir.y*rayQueryGetIntersectionTEXT(query,true);
+        actor=float(rayQueryGetIntersectionInstanceCustomIndexEXT(query,true));
+    }
+    imageStore(map,i,vec4(opaque,h));
+    imageStore(map,i+ivec2(0,int(g.size)),vec4(a,actor*2.+float(gaps>0u)));
+    if(g.sampleHits!=0u&&all(equal(gl_LocalInvocationID.xy,uvec2(0)))){
+        atomicAdd(stats.value[0],1u);
+        if(opaque>-95.)atomicAdd(stats.value[1],1u);
+        if(actor>.5)atomicAdd(stats.value[2],1u);
+        if(cards>0u)atomicAdd(stats.value[3],1u);
+        if(gaps>0u)atomicAdd(stats.value[4],1u);
+        if(h.x>opaque)atomicAdd(stats.value[5],1u);
+        if(h.y>opaque)atomicAdd(stats.value[6],1u);
+    }
+}
