@@ -1,12 +1,25 @@
 # MHGU Reborn · 怪物猎人 XX 高清重制计划
 
-**Forest Light V4.1** · Vulkan · GLSL · Python · [MIT](LICENSE)
+**[第一次使用，从这里开始](docs/START-HERE.md)** · [完整开发流程](docs/WORKFLOW.md) · [下载 ZIP](https://github.com/wyz1668-oss/MHGU-Reborn/archive/refs/heads/main.zip) · [MIT](LICENSE)
 
-我想保留 MHGU 的狩猎节奏和原作配色，同时让古代林的光线穿过树冠，让猎人和斩龙在雾中仍有清晰的轮廓。这个仓库从古代林的光影开始，公开项目中可独立使用和研究的代码。
+这个非官方项目希望保留 MHGU 的战斗节奏和美术风格。以斩龙和古代林为例，公开从怪物蒙皮、地图起伏、装备细节到体积光照和增量打包的制作工具。
 
-**当前为开发者源码版。** 可在没有游戏文件的情况下组装和编译着色器。仓库没有可直接游玩的客户端、完整 Mod 包或游戏资源。
+**这是开发者工具箱。** 无需游戏即可运行合成示例。游戏本体、素材、专用模型与纹理编码器及完整运行客户端不在仓库内，下载后无法直接游玩视频中的版本。
 
-## 快速开始
+## 先跑一次
+
+Windows 安装 64 位 Python 3.12，解压项目，双击 **Start-Demo.cmd**。首次运行联网安装两项依赖。看到 DEMO OK 后，在 build 下最新的 demo- 文件夹查看贴图、网格和示例补丁。脚本在项目目录内建立独立 Python 环境。
+
+| 想做什么 | 入口 | 输出 |
+|---|---|---|
+| 读取带蒙皮的怪物模型、映射关节、生成图集 | [怪物制作](tools/monsters/) | NPZ、JSON、PNG |
+| 调整地形、生成水面波纹场 | [地图制作](tools/maps/) | OBJ、数值场 |
+| 精修甲片、武器材质和铆钉 | [装备制作](tools/equipment/) | PNG、OBJ |
+| 增量打包、检查变化、整理测试目录 | [Partial ARC](docs/WORKFLOW.md) | 替换补丁、候选文件夹 |
+| 研究体积雾和光线查询 | [Forest Light V4.1](shaders/) | GLSL、可选 SPIR-V |
+
+## Forest Light 独立构建
+
 
 安装 Python 3.10 或更高版本。在仓库根目录运行以下命令，无需安装 Python 第三方库。
 
@@ -40,13 +53,13 @@ python build_shaders.py --compile
 
 ### 接入边界
 
-宿主片段依赖项目专用的 MHGURecomp 增强客户端、SDL3、Vulkan、VMA 和内部帧数据。此版本未打包宿主、`frontier_probe.h`、`actor_tags.inc`、场景加速结构数据或游戏资产。单独编译这些片段无法生成客户端。完整的怪物适配、装备和地图制作流水线仍在整理中。
+宿主片段依赖项目专用的 MHGURecomp 增强客户端、SDL3、Vulkan、VMA 和内部帧数据。此版本未打包宿主、`frontier_probe.h`、`actor_tags.inc`、场景加速结构数据或游戏资产。单独编译这些片段无法生成客户端。制作工具与游戏格式编码之间的接口见[开发流程](docs/WORKFLOW.md)。
 
 欢迎通过 Issues 提交编译环境和最小复现步骤。贡献时请使用可公开分发的原创代码和合成测试数据，移除个人路径、密钥及存档。
 
 ## English
 
-MHGU Reborn is an unofficial fan project exploring lighting and visual detail in Monster Hunter Generations Ultimate while preserving the original gameplay. This first source release covers Forest Light V4.1, including volumetric transport, Vulkan ray queries, host integration excerpts and an asset manifest utility.
+MHGU Reborn is an unofficial fan project exploring lighting and visual detail in Monster Hunter Generations Ultimate while preserving the original gameplay. The toolkit includes skinned Collada preparation, UV atlas assembly, OBJ terrain relief, equipment detailing and GU partial archive staging. On Windows, install Python 3.12 and run Start-Demo.cmd to test with synthetic data. On other platforms, install requirements.txt in a virtual environment and run python demo.py. The graphics sources cover Forest Light V4.1, including volumetric transport, Vulkan ray queries, host integration excerpts and an asset manifest utility.
 
 Run `python build_shaders.py` with Python 3.10+ to assemble the shaders, or add `--compile` with glslc on PATH. No game data is required for either step. The host excerpts depend on external runtime code and generated scene data. This repository cannot build or launch the game by itself.
 
