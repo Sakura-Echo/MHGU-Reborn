@@ -46,3 +46,5 @@ downloads/
 *.webp
 *.gltf
 *.glb
+
+/PlayerData/

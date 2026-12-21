@@ -1,10 +1,14 @@
 # MHGU Reborn · 怪物猎人 XX 高清重制计划
 
-**[第一次使用，从这里开始](docs/START-HERE.md)** · [完整开发流程](docs/WORKFLOW.md) · [下载 ZIP](https://github.com/wyz1668-oss/MHGU-Reborn/archive/refs/heads/main.zip) · [MIT](LICENSE)
+**[玩家版下载](https://github.com/wyz1668-oss/MHGU-Reborn/releases/tag/v0.3.0-alpha.1) · [安装与游玩教程](PLAY.md)**
+
+玩家预览版在本机生成 10 张增强贴图，保留 GU 原模型。视频中的移植模型和 Forest Light 光追环境暂未打包。[93 只怪物编号表](docs/monster-status.csv)仅供查找。
+
+**[开发工具入门](docs/START-HERE.md)** · [完整开发流程](docs/WORKFLOW.md) · [下载 ZIP](https://github.com/wyz1668-oss/MHGU-Reborn/archive/refs/heads/main.zip) · [MIT](LICENSE)
 
 这个非官方项目希望保留 MHGU 的战斗节奏和美术风格。以斩龙和古代林为例，公开从怪物蒙皮、地图起伏、装备细节到体积光照和增量打包的制作工具。
 
-**这是开发者工具箱。** 无需游戏即可运行合成示例。游戏本体、素材、专用模型与纹理编码器及完整运行客户端不在仓库内，下载后无法直接游玩视频中的版本。
+**开发者工具箱** 无需游戏即可运行合成示例。游戏本体、素材、专用模型与纹理编码器及完整运行客户端不在仓库内，下载后无法直接游玩视频中的版本。
 
 ## 先跑一次
 
