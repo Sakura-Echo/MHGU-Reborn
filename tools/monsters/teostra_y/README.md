@@ -2,6 +2,33 @@
 
 这个可选工具把本机的《怪物猎人：世界》炎王龙模型适配到 GU 骨架，输出一个只含五个替换条目的 partial ARC。工具不会安装补丁、启动游戏或改写存档。请只使用自己有权处理的本地素材，勿提交原文件或构建产物。
 
+## 输入版本与提取步骤
+
+### 《世界》Windows Steam 版
+
+实测 App ID `582010`，Build ID [`15539686`](https://steamdb.info/patchnotes/15539686/)，已安装高清材质包 DLC `960781`。可在 Steam 库的 `steamapps/appmanifest_582010.acf` 中核对 `buildid` 和 `InstalledDepots`。
+
+| 内容 | Depot | Manifest |
+| --- | --- | --- |
+| 本体 | `582011` | `2525674006025364114` |
+| 高清材质 | `582012` | `5526886592091189537` |
+
+1. 按 [WorldChunkTool 1.2.2](https://github.com/mhvuze/WorldChunkTool/releases/tag/1.2.2) 的[依赖说明](https://github.com/mhvuze/WorldChunkTool#readme)准备工具和兼容的解压组件。本地使用 [OodleUE 2026-06-04-1357](https://github.com/WorkingRobot/OodleUE/releases/tag/2026-06-04-1357) 的 `msvc-x64-release` 兼容组件，在工具目录中以 `oo2core_8_win64.dll` 为文件名加载。使用默认模式，省略旧版专用的 `-BaseGame`。
+2. 从 Steam 的“浏览本地文件”打开安装目录。按下表分别读取两个同名的包，保留内部路径，输出到两个独立目录。不要把普通贴图和高清贴图混在一起。
+3. 本次用工具的 `ChunkOTF.AnalyzeChunk` 列出文件，选中目标条目后调用 `ExtractSelected`。最初在 `chunk` 和 `chunkHiPC` 下分别按补丁编号从高到低查找。复核时直接从下表两个 `chunkG0.bin` 重取，九个文件的 SHA-256 全部匹配 `build.py` 的 `EXPECTED`。无需转换模型或重新编码贴图。
+
+| 安装目录下的包 | 包内路径 | 构建参数 |
+| --- | --- | --- |
+| `chunk/chunkG0.bin` | `em/em027/00/mod/em027_00.mod3` | `--model` |
+| `chunk/chunkG0.bin` | `em/em027/00/mot/em027_00/em027_00.lmt` | `--motion` |
+| `chunkHiPC/chunkG0.bin` | `em/em027/00/mod/` 下的七张 TEX，文件名见下方 | `--hd` 指向该目录 |
+
+如使用命令行，在两个独立的空工作目录中分别运行 PowerShell 命令 `& "<工具目录>\WorldChunkTool.exe" "<对应的 chunkG0.bin 完整路径>"`，避免同名输出相互覆盖。单包完整解压会占用大量磁盘空间。将两个输出中直接包含 `em` 目录的路径分别赋给下方的 `$world` 和 `$hd`。
+
+### GU 底包
+
+使用 Switch MHGU 西方版 1.4.0 的 `RomFS/nativeNX/arc/enemy/em027_00.arc`。已验证 SHA-256 以 `4a0b66da` 和 `ffe5ca27` 开头的两份 ARC v17，完整摘要见 `GU_HASHES`。两份封装解压后的 591 个条目逐项一致，构建结果相同，可直接使用其中任一份。
+
 ## 构建
 
 在仓库根目录运行。建议单独创建 Python 3.12 环境，安装仓库依赖和此工具使用的 OpenCV。

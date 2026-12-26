@@ -5,8 +5,12 @@ import hashlib
 import sys
 from pathlib import Path
 
+# Only the outer packaging differs. All decoded entries were compared.
+GU_HASHES = {
+    "4a0b66dab6c4c7de86b6189e8c3778c0070faa108e3d3dc39b90d95e3fdeeb46",
+    "ffe5ca2726c1a87e4695a33fa3af73833e286b175e81c47f49387e1cefb5c478",
+}
 EXPECTED = {
-    "em027_00.arc": "4a0b66dab6c4c7de86b6189e8c3778c0070faa108e3d3dc39b90d95e3fdeeb46",
     "em027_00.mod3": "a163b3cc82d146b770d1a63763f4e58599b681c9b9815a6167b50c34df650896",
     "em027_00.lmt": "dd2b9aff581245a3c96f727d0397d745c669ca01aac497f2b690ee590a64828d",
     "em027_00_BML.tex": "348700620658667bb501ab9a71783db35e2aa7299457aadf4fd115b3211f8339",
@@ -24,7 +28,9 @@ def validate(gu, model, motion, hd, output):
         raise FileExistsError(output)
     if output.name != "em027_00.arc":
         raise ValueError("Output filename must be em027_00.arc")
-    inputs = {"em027_00.arc": gu, "em027_00.mod3": model, "em027_00.lmt": motion}
+    if hashlib.sha256(gu.read_bytes()).hexdigest() not in GU_HASHES:
+        raise ValueError(f"Unsupported input for em027_00.arc: {gu}")
+    inputs = {"em027_00.mod3": model, "em027_00.lmt": motion}
     for name, digest in EXPECTED.items():
         path = inputs.get(name, hd / name)
         if hashlib.sha256(path.read_bytes()).hexdigest() != digest:

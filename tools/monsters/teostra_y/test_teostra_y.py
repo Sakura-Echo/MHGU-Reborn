@@ -1,8 +1,10 @@
 """Run with unittest discovery in this directory. No game files needed."""
 
+import hashlib
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import numpy as np
 from build import validate
@@ -19,6 +21,20 @@ class TeostraTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Unsupported input"):
                 validate(src, src, src, src, target)
             self.assertFalse(target.exists())
+
+    def test_both_gu_encodings_reach_strict_model_check(self):
+        with tempfile.TemporaryDirectory() as root:
+            folder = Path(root)
+            src = folder / "sample.arc"
+            model = folder / "wrong.mod3"
+            model.write_bytes(b"other revision")
+            samples = (b"first", b"second")
+            hashes = {hashlib.sha256(x).hexdigest() for x in samples}
+            with patch("build.GU_HASHES", hashes):
+                for sample in samples:
+                    src.write_bytes(sample)
+                    with self.assertRaisesRegex(ValueError, "wrong.mod3"):
+                        validate(src, model, folder, folder, folder / "em027_00.arc")
 
     def test_no_overwrite(self):
         with tempfile.TemporaryDirectory() as folder:
