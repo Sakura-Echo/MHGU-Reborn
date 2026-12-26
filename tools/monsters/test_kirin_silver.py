@@ -25,6 +25,20 @@ class KirinTests(unittest.TestCase):
                 kirin.build(src, src, folder, folder / "out")
             self.assertFalse((folder / "out").exists())
 
+    def test_both_gu_encodings_reach_strict_model_check(self):
+        with tempfile.TemporaryDirectory() as root:
+            folder = Path(root)
+            src = folder / "sample.arc"
+            model = folder / "wrong.mod3"
+            model.write_bytes(b"other revision")
+            samples = (b"first", b"second")
+            with patch.object(kirin, "GU_HASHES", {kirin.sha(x) for x in samples}):
+                for sample in samples:
+                    src.write_bytes(sample)
+                    with self.assertRaisesRegex(ValueError, "wrong.mod3"):
+                        kirin.build(src, model, folder, folder / "out")
+            self.assertFalse((folder / "out").exists())
+
     def test_mismatched_texture_stops_before_codec(self):
         with tempfile.TemporaryDirectory() as root:
             folder = Path(root)
@@ -33,7 +47,7 @@ class KirinTests(unittest.TestCase):
             digest = kirin.sha(src.read_bytes())
             (folder / "em011_00_BM.tex").write_bytes(b"unexpected")
             with (
-                patch.multiple(kirin, GU_SHA=digest, WORLD_SHA=digest),
+                patch.multiple(kirin, GU_HASHES={digest}, WORLD_SHA=digest),
                 self.assertRaisesRegex(ValueError, "em011_00_BM"),
             ):
                 kirin.build(src, src, folder, folder / "out")

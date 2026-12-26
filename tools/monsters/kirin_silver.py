@@ -10,7 +10,11 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
-GU_SHA = "24e32de38b6f2c2b49eb41cf233e328ee6fe6f093383ab1f59f455b7e36a5237"
+# Only the outer packaging differs. All decoded entries were compared.
+GU_HASHES = {
+    "24e32de38b6f2c2b49eb41cf233e328ee6fe6f093383ab1f59f455b7e36a5237",
+    "bddd36e20f7088e0d0b3b5b219deb4b023e7f6ff5ee4ac1c35d3a6e7ec777169",
+}
 WORLD_SHA = "3939a32d56cb8af198f3da7e2c29dec6f8a6ece7ba50b3b5fa185349d6ab1279"
 TEXTURES = {
     "_BM": "60ecc4f38ef7f1d5abd4e1673f4fba234b4cbe13379c4dd61de03356bbc0d2a7",
@@ -96,7 +100,9 @@ def build(source, model_path, hd, out):
         raise RuntimeError("Run without -O to enable mesh validation")
     if out.exists():
         raise FileExistsError(f"Choose a new output directory: {out}")
-    checked(source, GU_SHA)
+    original = sha(source.read_bytes())
+    if original not in GU_HASHES:
+        raise ValueError(f"Unsupported input revision: {source.name}")
     raw = checked(model_path, WORLD_SHA)
     for suffix, expected in TEXTURES.items():
         path = hd / ("em011_00" + suffix + ".tex")
@@ -107,7 +113,6 @@ def build(source, model_path, hd, out):
 
     tex = play.codec()
     arc = play.arc
-    original = GU_SHA
     entries = arc.read(source)
 
     def find(name, kind):
